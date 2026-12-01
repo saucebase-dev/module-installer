@@ -1,11 +1,21 @@
 {
   "name": "saucebase/module-installer",
-  "description": "Custom Composer installer for Sauce Base modules (type: saucebase-module). Installs to modules/<name> (lowercase) with configurable base dir.",
+  "description": "Composer plugin that installs Saucebase modules into a Laravel app's modules/ folder, and merges updates into code you've changed instead of overwriting it.",
+  "keywords": [
+    "composer-plugin",
+    "composer-installer",
+    "laravel",
+    "modules",
+    "modular",
+    "saucebase",
+    "saucebase-module"
+  ],
+  "homepage": "https://saucebase-dev.github.io/docs/",
   "type": "composer-plugin",
   "license": "MIT",
   "authors": [
     {
-      "name": "Sauce Base",
+      "name": "Saucebase",
       "email": "hello@saucebase.dev"
     }
   ],
