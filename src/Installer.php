@@ -842,9 +842,9 @@ class Installer extends LibraryInstaller
     }
 
     /**
-     * Whether to physically delete the module directory on uninstall.
-     * Defaults to false (skip deletion) to prevent accidental data loss.
-     * Enable via extra['module-delete-on-remove'] = true in root composer.json.
+     * Whether to delete the module directory on uninstall.
+     * Defaults to true while backups are on (the folder is backed up first). With
+     * extra['module-backups'] = 0 it stays unless extra['module-delete-on-remove'] is true.
      */
     protected function shouldDeleteOnRemove(): bool
     {
@@ -862,7 +862,7 @@ class Installer extends LibraryInstaller
     /**
      * Override uninstall to protect path repository files from deletion.
      * A `composer remove` on a path repo must never wipe the working source directory.
-     * By default, all module directories are preserved — set module-delete-on-remove: true to enable deletion.
+     * Other module directories are deleted after a backup (see shouldDeleteOnRemove()).
      *
      * {@inheritDoc}
      */
