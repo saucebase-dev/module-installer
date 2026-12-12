@@ -10,7 +10,7 @@
     "saucebase",
     "saucebase-module"
   ],
-  "homepage": "https://saucebase-dev.github.io/docs/",
+  "homepage": "https://docs.saucebase.dev/core/modules/",
   "type": "composer-plugin",
   "license": "MIT",
   "authors": [
