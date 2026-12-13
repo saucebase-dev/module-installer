@@ -862,7 +862,8 @@ class Installer extends LibraryInstaller
     /**
      * Override uninstall to protect path repository files from deletion.
      * A `composer remove` on a path repo must never wipe the working source directory.
-     * Other module directories are deleted after a backup (see shouldDeleteOnRemove()).
+     * Other module directories are deleted when shouldDeleteOnRemove() says so (after a
+     * backup while backups are on) and no other installed package shares the folder.
      *
      * {@inheritDoc}
      */

@@ -19,7 +19,7 @@ A Composer plugin that installs Saucebase modules into the correct directory. It
 - Removes configurable directories (e.g. `.github`, `.git`) after each install or update.
 - Deploys frontend framework files (Vue / React) based on the project's `saucebase.json` selection.
 - Protects path-repository modules (symlinks or local `.git` clones) from being overwritten or deleted.
-- Backs up a module's folder before an update or `composer remove` changes it. On `composer remove` it then deletes the folder; with backups off, the folder stays unless `module-delete-on-remove` is `true`.
+- Backs up a module's folder before an update or `composer remove` changes it, unless backups are off. On `composer remove` it then deletes the folder, except when `module-delete-on-remove` is `false` or another installed package uses the same folder. With backups off the folder stays unless `module-delete-on-remove` is `true`, and is then deleted without an archive.
 
 ## Requirements
 
@@ -114,7 +114,7 @@ By default, when you run `composer update`, the installer **merges** the new pac
 
 | Strategy | What happens on `composer update` |
 |---|---|
-| `merge` *(default)* | New files from the package are added. Files you edited are merged with the upstream changes (3-way, as `git merge` does). Conflicts between your edits and upstream changes are staged in the git index (conflict markers in the file, both sides visible in `git diff`). |
+| `merge` *(default)* | New files from the package are added. Files you edited are merged with the upstream changes (3-way, as `git merge` does). Conflicts between your edits and upstream changes get conflict markers in the file and, when the module is inside a git repository, are staged in the git index (both sides visible in `git diff`). Outside git, look for the markers yourself. |
 | `overwrite` | The module directory is replaced entirely with the new package contents. All local edits are lost. |
 
 ### Keeping your customisations (default)
@@ -127,9 +127,9 @@ No configuration needed. Running `composer update` merges each module file:
 | You changed it | Your copy, the old version and the new version are merged. |
 | You added it | It stays. |
 | You deleted it | It comes back with the new version. |
-| The new version deletes it | It is deleted, also when you changed it. Your copy is in the [backup](#backups). |
+| The new version deletes it | It is deleted, also when you changed it. Your copy is in the [backup](#backups), if backups are on. |
 
-> **Note:** Files whose names start with a dot, such as `.gitignore`, are not merged: the new version replaces yours, and one you added is dropped.
+> **Note:** Files whose names start with a dot, such as `.gitignore`, and every file inside a folder whose name starts with a dot, such as `.config/settings.json`, are not merged: the new version replaces yours, and one you added is dropped. With backups off it is gone.
 
 ### Merge conflicts
 
@@ -191,11 +191,11 @@ symlink and not a git checkout, and stops with an error otherwise.
 Before an update or a removal changes a module's folder, the installer archives it, hidden files
 included, to `storage/app/module-backups/<module>/<date>-<version>.tar.gz`. Laravel's
 `storage/app/.gitignore` already keeps them out of git. The newest three are kept per module; set
-`module-backups` to change that, or `0` to turn them off. To restore one, delete the module folder first, so no file of the new version stays behind:
+`module-backups` to change that, or `0` to turn them off. To restore one, extract it first, then swap the folders, so no file of the new version stays behind and a wrong archive path leaves the module in place:
 
 ```bash
-rm -rf modules/billing
-tar -xzf storage/app/module-backups/billing/20261101-120000-v2.1.0.tar.gz -C modules
+tmp=$(mktemp -d) && tar -xzf storage/app/module-backups/billing/20261101-120000-v2.1.0.tar.gz -C "$tmp" \
+  && rm -rf modules/billing && mv "$tmp/billing" modules/billing
 ```
 
 ### Path repositories outside the app
