@@ -265,7 +265,20 @@ class Installer extends LibraryInstaller
                 continue;
             }
 
-            // All three versions exist — 3-way merge
+            // One side unchanged: take the other, no merge. `git merge-file` refuses binary
+            // files (an image) with a non-zero exit even then, which read as a conflict.
+            $yours = (string) file_get_contents($stashFile);
+            $upstream = (string) file_get_contents($newFile);
+            if ($yours === $upstream || $yours === file_get_contents($baseFile)) {
+                continue; // $newFile already holds the result
+            }
+            if ($upstream === file_get_contents($baseFile)) {
+                (new SymfonyFilesystem)->copy($stashFile, $newFile, true);
+
+                continue;
+            }
+
+            // Both sides changed it — 3-way merge
             $merged = $stashFile.'.merge-work';
             copy($stashFile, $merged);
 

@@ -12,6 +12,7 @@ use Composer\Package\PackageInterface;
 use Composer\Package\RootPackage;
 use Composer\PartialComposer;
 use Composer\Repository\InstalledRepositoryInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\Promise\PromiseInterface;
 use Saucebase\ModuleInstaller\Exceptions\ModuleInstallerException;
@@ -488,6 +489,53 @@ final class ModuleInstallerTest extends TestCase
 
         $result = file_get_contents($install.'/api.php');
         $this->assertStringContainsString('<<<<<<<', $result);
+
+        $fs = new Filesystem;
+        $fs->remove($stash);
+        $fs->remove($base);
+        $fs->remove($install);
+    }
+
+    /**
+     * `git merge-file` refuses binary files with a non-zero exit even when nothing differs, which
+     * read as a conflict: every module image showed as conflicted after an update.
+     *
+     * @return array<string, array{string, string, string, string}>
+     */
+    public static function binaryFilesOnlyOneSideChanged(): array
+    {
+        $old = "\x89PNG\x00\x01old";
+        $new = "\x89PNG\x00\x02new";
+
+        return [
+            'nobody changed it' => [$old, $old, $old, $old],
+            'only upstream changed it' => [$old, $old, $new, $new],
+            'only the user changed it' => [$new, $old, $old, $new],
+            'both made the same change' => [$new, $old, $new, $new],
+        ];
+    }
+
+    #[DataProvider('binaryFilesOnlyOneSideChanged')]
+    public function test_merge_stash_reports_no_conflict_when_only_one_side_changed_a_binary_file(
+        string $user,
+        string $original,
+        string $upstream,
+        string $expected,
+    ): void {
+        $io = $this->createMock(IOInterface::class);
+        $io->expects($this->never())->method('writeError');
+        $installer = new TestableInstaller($io, null);
+
+        $stash = $this->makeTempDir();
+        $base = $this->makeTempDir();
+        $install = $this->makeTempDir();
+        file_put_contents($stash.'/logo.png', $user);
+        file_put_contents($base.'/logo.png', $original);
+        file_put_contents($install.'/logo.png', $upstream);
+
+        $installer->callMergeStash($stash, $base, $install);
+
+        $this->assertSame($expected, file_get_contents($install.'/logo.png'));
 
         $fs = new Filesystem;
         $fs->remove($stash);
