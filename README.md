@@ -125,6 +125,7 @@ No configuration needed. Running `composer update` merges each module file:
 |---|---|
 | You did not change it | You get the new version. |
 | You changed it | Your copy, the old version and the new version are merged. |
+| You changed it, the new version did too, and it is binary (an image, a font) | Yours stays. The new version is saved next to it, see [below](#binary-files). |
 | You added it | It stays. |
 | You deleted it | It comes back with the new version. |
 | The new version deletes it | It is deleted, also when you changed it. Your copy is in the [backup](#backups), if backups are on. |
@@ -133,7 +134,11 @@ No configuration needed. Running `composer update` merges each module file:
 
 ### Merge conflicts
 
-When both you and the upstream package changed the same file, the installer stages a 3-way conflict in the git index (stages 1/2/3). The working-tree file contains standard conflict markers and `git status` shows it as a conflict for normal resolution via `git mergetool` or your editor.
+When both you and the upstream package changed the same text file and the edits overlap, the installer stages a 3-way conflict in the git index (stages 1/2/3). The working-tree file contains standard conflict markers and `git status` shows it as a conflict for normal resolution via `git mergetool` or your editor.
+
+### Binary files
+
+An image, font or other binary file can't be merged. When both you and the upstream package changed one, your file stays, the package's is saved next to it as `<file>.upstream` (for example `logo.png.upstream`), and the installer prints a warning. It is not a git conflict. To take the package's version, move it over yours; otherwise delete it. A different file already using that name is never overwritten: the copy is then saved as `logo.png.upstream-2`, and so on.
 
 ### Full overwrite (CI / reproducible builds)
 

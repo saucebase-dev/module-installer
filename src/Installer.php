@@ -238,7 +238,8 @@ class Installer extends LibraryInstaller
      * 3-way merge stash (user's copy) against base (original version) into install (new version).
      *
      * Decision table:
-     *   stash + base + install  → git merge-file (3-way merge)
+     *   stash + base + install  → git merge-file (3-way merge); a binary file both sides
+     *                             changed stays the user's, with upstream's saved next to it
      *   stash + base, no install → upstream deleted the file — leave it gone
      *   stash only (no base)    → user-added file — copy to install
      *   install only            → upstream-added file — already there, no action needed
@@ -278,6 +279,16 @@ class Installer extends LibraryInstaller
                 continue;
             }
 
+            // Both sides changed a binary file: there is nothing to merge and no conflict to stage.
+            // Checked here because git only looks for a NUL byte in the first 8000 bytes.
+            if (str_contains($yours.$upstream.file_get_contents($baseFile), "\0")) {
+                $saved = $this->saveUpstreamCopy($upstream, $stash, $install, $rel);
+                (new SymfonyFilesystem)->copy($stashFile, $newFile, true);
+                $this->io->writeError("  <warning>You and the new version both changed $rel — kept yours, saved the new version as $saved</warning>");
+
+                continue;
+            }
+
             // Both sides changed it — 3-way merge
             $merged = $stashFile.'.merge-work';
             copy($stashFile, $merged);
@@ -297,6 +308,26 @@ class Installer extends LibraryInstaller
 
             (new SymfonyFilesystem)->rename($merged, $newFile, true);
         }
+    }
+
+    /**
+     * Saves upstream's version of a file next to it as `<file>.upstream` and returns that path.
+     * A different file already using the name, in the user's copy or in the new version, is
+     * never overwritten: the copy becomes `<file>.upstream-2`, and so on.
+     */
+    private function saveUpstreamCopy(string $upstream, string $stash, string $install, string $rel): string
+    {
+        $isTaken = fn (string $path) => file_exists($path)
+            && (! is_file($path) || file_get_contents($path) !== $upstream);
+
+        $saved = $rel.'.upstream';
+        for ($n = 2; $isTaken($stash.'/'.$saved) || $isTaken($install.'/'.$saved); $n++) {
+            $saved = $rel.'.upstream-'.$n;
+        }
+
+        (new SymfonyFilesystem)->dumpFile($install.'/'.$saved, $upstream);
+
+        return $saved;
     }
 
     /**
