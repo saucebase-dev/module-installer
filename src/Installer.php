@@ -317,8 +317,8 @@ class Installer extends LibraryInstaller
      */
     private function saveUpstreamCopy(string $upstream, string $stash, string $install, string $rel): string
     {
-        $isTaken = fn (string $path) => file_exists($path)
-            && (! is_file($path) || file_get_contents($path) !== $upstream);
+        $isTaken = fn (string $path) => is_link($path)
+            || (file_exists($path) && (! is_file($path) || file_get_contents($path) !== $upstream));
 
         $saved = $rel.'.upstream';
         for ($n = 2; $isTaken($stash.'/'.$saved) || $isTaken($install.'/'.$saved); $n++) {
