@@ -660,6 +660,27 @@ final class ModuleInstallerTest extends TestCase
         $fs->remove([$stash, $base, $install]);
     }
 
+    public function test_merge_stash_replaces_a_binary_the_new_version_made_a_symlink(): void
+    {
+        $installer = new TestableInstaller($this->createStub(IOInterface::class), null);
+
+        $stash = $this->makeTempDir();
+        $base = $this->makeTempDir();
+        $install = $this->makeTempDir();
+        file_put_contents($stash.'/logo.png', "\x00app");
+        file_put_contents($base.'/logo.png', "\x00original");
+        file_put_contents($install.'/shared.png', "\x00module");
+        symlink($install.'/shared.png', $install.'/logo.png');
+
+        $installer->callMergeStash($stash, $base, $install);
+
+        $this->assertSame("\x00module", file_get_contents($install.'/shared.png'));
+        $this->assertSame("\x00app", file_get_contents($install.'/logo.png'));
+
+        $fs = new Filesystem;
+        $fs->remove([$stash, $base, $install]);
+    }
+
     public function test_stage_conflict_in_index_registers_git_conflict_stages(): void
     {
         $repo = sys_get_temp_dir().'/conflict-index-test-'.uniqid('', true);

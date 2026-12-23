@@ -283,6 +283,7 @@ class Installer extends LibraryInstaller
             // Checked here because git only looks for a NUL byte in the first 8000 bytes.
             if (str_contains($yours.$upstream.file_get_contents($baseFile), "\0")) {
                 $saved = $this->saveUpstreamCopy($upstream, $stash, $install, $rel);
+                (new SymfonyFilesystem)->remove($newFile); // copy() would write through a symlink
                 (new SymfonyFilesystem)->copy($stashFile, $newFile, true);
                 $this->io->writeError("  <warning>You and the new version both changed $rel — kept yours, saved the new version as $saved</warning>");
 
