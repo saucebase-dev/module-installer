@@ -246,7 +246,8 @@ class Installer extends LibraryInstaller
      */
     protected function mergeStash(string $stash, string $base, string $install): void
     {
-        $finder = (new Finder)->files()->in($stash);
+        // Dot files are the app's too (.gitignore, .env.example); version control folders stay out (ignoreVCS is on).
+        $finder = (new Finder)->files()->ignoreDotFiles(false)->in($stash);
 
         foreach ($finder as $file) {
             $rel = $file->getRelativePathname();
