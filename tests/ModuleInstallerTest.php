@@ -749,6 +749,30 @@ final class ModuleInstallerTest extends TestCase
         $fs->remove($install);
     }
 
+    public function test_merge_stash_keeps_a_directory_the_new_version_put_in_place_of_a_binary(): void
+    {
+        $io = $this->createMock(IOInterface::class);
+        $installer = new TestableInstaller($io, null);
+
+        $stash = $this->makeTempDir();
+        $base = $this->makeTempDir();
+        $install = $this->makeTempDir();
+        file_put_contents($stash.'/logo', "\x00mine");
+        file_put_contents($base.'/logo', "\x00original");
+        mkdir($install.'/logo');
+        file_put_contents($install.'/logo/dark.png', "\x00module");
+
+        $installer->callMergeStash($stash, $base, $install);
+
+        $this->assertSame("\x00module", file_get_contents($install.'/logo/dark.png'));
+        $this->assertFileDoesNotExist($install.'/logo.upstream');
+
+        $fs = new Filesystem;
+        $fs->remove($stash);
+        $fs->remove($base);
+        $fs->remove($install);
+    }
+
     public function test_merge_stash_respects_upstream_deletions(): void
     {
         $io = $this->createStub(IOInterface::class);

@@ -261,8 +261,8 @@ class Installer extends LibraryInstaller
                 continue;
             }
 
-            if (! file_exists($newFile)) {
-                // Upstream deleted this file — respect the deletion, do not restore
+            if (! is_file($newFile)) {
+                // Upstream deleted this file, or put a directory in its place — respect that, do not restore
                 continue;
             }
 
@@ -283,8 +283,11 @@ class Installer extends LibraryInstaller
             // Checked here because git only looks for a NUL byte in the first 8000 bytes.
             if (str_contains($yours.$upstream.file_get_contents($baseFile), "\0")) {
                 $saved = $this->saveUpstreamCopy($upstream, $stash, $install, $rel);
-                (new SymfonyFilesystem)->remove($newFile); // copy() would write through a symlink
-                (new SymfonyFilesystem)->copy($stashFile, $newFile, true);
+                // Moved into place from the same folder: copy(), or a move from another disk, would write
+                // through a symlink, and a failed copy leaves $newFile whole.
+                $yoursCopy = $newFile.'.merge-work';
+                (new SymfonyFilesystem)->copy($stashFile, $yoursCopy, true);
+                (new SymfonyFilesystem)->rename($yoursCopy, $newFile, true);
                 $this->io->writeError("  <warning>You and the new version both changed $rel — kept yours, saved the new version as $saved</warning>");
 
                 continue;
