@@ -154,6 +154,25 @@ Set the strategy to `overwrite` to produce an exact copy of the package on every
 
 This is recommended for CI pipelines and staging environments where reproducibility matters more than preserving local changes.
 
+### Turning a module's updates off
+
+List the module's folder name under `skip-updates` in `saucebase.json`:
+
+```json
+{
+    "framework": "vue",
+    "skip-updates": ["blog"]
+}
+```
+
+`composer update` then keeps the module at the version in `composer.lock`: its folder, its version and its dependencies all stay. When it leaves out a newer version, security fixes included, it says so:
+
+```
+saucebase/blog stays at v3.5.2: its updates are off (skip-updates in saucebase.json). v3.6.0 is available.
+```
+
+If another package needs a newer version of the module, Composer stops with a conflict and changes nothing. `composer install` is not affected. Take the module off the list to update it again: the merge starts from the version you stayed at, so your changes are kept.
+
 ### Getting a completely fresh copy of a module
 
 With the `merge` strategy (default), delete the module directory and run `composer update`:
