@@ -498,9 +498,21 @@ class Installer extends LibraryInstaller
         return is_array($data) ? $data : [];
     }
 
-    /** @return list<string> Folder names in modules/ whose updates are off: `skip-updates` in saucebase.json. */
+    /**
+     * Folder names in modules/ whose updates are off: `skip-updates` in saucebase.json.
+     *
+     * @return list<string>
+     *
+     * @throws ModuleInstallerException When the file can't be read: updating anyway could update a listed module.
+     */
     public function getSkippedModules(): array
     {
+        $path = $this->getSaucebaseJsonPath();
+
+        if (file_exists($path) && ! json_validate((string) file_get_contents($path))) {
+            throw new ModuleInstallerException('saucebase.json is not valid JSON, so the modules whose updates are off are unknown. Fix it, then update again.');
+        }
+
         return array_values(array_filter((array) ($this->readSaucebaseJson()['skip-updates'] ?? []), is_string(...)));
     }
 

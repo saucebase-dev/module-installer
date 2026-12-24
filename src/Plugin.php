@@ -47,7 +47,7 @@ class Plugin implements EventSubscriberInterface, PluginInterface
     /**
      * Keeps the modules listed under `skip-updates` in saucebase.json at their locked version. Composer
      * picks versions from this pool, so with the others gone, the lock file and the module's folder
-     * stay on the same version. `composer install` builds no such pool.
+     * stay on the same version.
      */
     public function skipUpdates(PrePoolCreateEvent $event): void
     {
@@ -56,6 +56,13 @@ class Plugin implements EventSubscriberInterface, PluginInterface
         // Without a lock file there is no version to stay at.
         if ($locked === null) {
             return;
+        }
+
+        // `composer install` takes every locked version as given, so there is nothing to skip.
+        foreach ($event->getRequest()->getFixedPackages() as $fixed) {
+            if ($locked->hasPackage($fixed)) {
+                return;
+            }
         }
 
         foreach ($this->installer->getSkippedModules() as $module) {

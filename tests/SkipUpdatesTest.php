@@ -10,6 +10,7 @@ use Composer\Installer;
 use Composer\IO\BufferIO;
 use Composer\Util\Filesystem;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Saucebase\ModuleInstaller\Exceptions\ModuleInstallerException;
 use Saucebase\ModuleInstaller\Plugin;
 
 /** Runs Composer's real solver, offline, and reads the lock file it writes. */
@@ -20,6 +21,8 @@ final class SkipUpdatesTest extends TestCase
     private string $cwd;
 
     private string $output = '';
+
+    private BufferIO $io;
 
     protected function setUp(): void
     {
@@ -183,6 +186,29 @@ final class SkipUpdatesTest extends TestCase
         $this->assertSame(['acme/blog' => '1.1.0'], $this->locked());
     }
 
+    public function test_a_saucebase_json_that_cannot_be_read_stops_the_update(): void
+    {
+        $this->update([$this->module('acme/blog', '1.0.0')], ['acme/blog' => '^1.0']);
+
+        try {
+            $this->update($this->blogVersions(), ['acme/blog' => '^1.0'], saucebaseJson: '{"skip-updates": ["blog"],}');
+            $this->fail('The update ran without knowing which modules to skip.');
+        } catch (ModuleInstallerException $e) {
+            $this->assertStringContainsString('saucebase.json is not valid JSON', $e->getMessage());
+        }
+
+        $this->assertSame(['acme/blog' => '1.0.0'], $this->locked());
+    }
+
+    public function test_an_install_neither_reads_nor_reports_the_list(): void
+    {
+        $this->update([$this->module('acme/blog', '1.0.0')], ['acme/blog' => '^1.0']);
+        file_put_contents('saucebase.json', '{"skip-updates": ["not-here"],}');
+
+        $this->assertSame(0, $this->composer()->setDryRun(true)->run(), $this->output);
+        $this->assertStringNotContainsString('skip-updates', $this->io->getOutput());
+    }
+
     /** @param list<string> $skip */
     #[DataProvider('namesThatHoldNothing')]
     public function test_a_name_that_is_not_an_installed_module_is_reported(array $skip, string $reported): void
@@ -235,32 +261,38 @@ final class SkipUpdatesTest extends TestCase
      * @param  list<string>  $skip
      * @param  list<string>  $only
      */
-    private function update(array $available, array $require, array $skip = [], array $only = []): int
+    private function update(array $available, array $require, array $skip = [], array $only = [], ?string $saucebaseJson = null): int
     {
         file_put_contents('composer.json', json_encode([
             'name' => 'acme/app',
             'require' => $require,
             'repositories' => [['type' => 'package', 'package' => $available], ['packagist.org' => false]],
         ]));
-        file_put_contents('saucebase.json', json_encode(['framework' => 'vue', 'skip-updates' => $skip]));
+        file_put_contents('saucebase.json', $saucebaseJson ?? json_encode(['framework' => 'vue', 'skip-updates' => $skip]));
 
-        $io = new BufferIO;
-        $composer = Factory::create($io, null, true);
-        $this->assertInstanceOf(Composer::class, $composer);
-
-        $plugin = new Plugin;
-        $plugin->activate($composer, $io);
-        $composer->getEventDispatcher()->addSubscriber($plugin);
-
-        $installer = Installer::create($io, $composer)->setUpdate(true)->setInstall(false);
+        $installer = $this->composer()->setUpdate(true)->setInstall(false);
         if ($only !== []) {
             $installer->setUpdateAllowList($only);
         }
 
         $result = $installer->run();
-        $this->output = $io->getOutput();
+        $this->output = $this->io->getOutput();
 
         return $result;
+    }
+
+    /** Composer in the app, with the plugin on. */
+    private function composer(): Installer
+    {
+        $this->io = new BufferIO;
+        $composer = Factory::create($this->io, null, true);
+        $this->assertInstanceOf(Composer::class, $composer);
+
+        $plugin = new Plugin;
+        $plugin->activate($composer, $this->io);
+        $composer->getEventDispatcher()->addSubscriber($plugin);
+
+        return Installer::create($this->io, $composer);
     }
 
     /** @return array<string, mixed> */
