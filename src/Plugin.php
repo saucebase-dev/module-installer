@@ -12,6 +12,7 @@ use Composer\Plugin\PluginInterface;
 use Composer\Plugin\PrePoolCreateEvent;
 use Composer\Repository\LockArrayRepository;
 use Composer\Semver\Comparator;
+use Composer\Semver\Constraint\Constraint;
 
 class Plugin implements EventSubscriberInterface, PluginInterface
 {
@@ -105,7 +106,7 @@ class Plugin implements EventSubscriberInterface, PluginInterface
             }
 
             // A branch keeps its version when it moves; only its commit tells. A local folder is the app's own copy.
-            if ($sameVersion && (! $real->isDev() || $real->getDistType() === 'path' || $real->getDistReference() === $current->getDistReference())) {
+            if ($sameVersion && (! $real->isDev() || $real->getDistType() === 'path' || $this->isSameCommit($real, $current))) {
                 $kept[] = $package;
             } elseif ($sameVersion || Comparator::greaterThan($real->getVersion(), ($newest ?? $current)->getVersion())) {
                 $newest = $real;
@@ -114,7 +115,7 @@ class Plugin implements EventSubscriberInterface, PluginInterface
 
         // No repository offers the locked version any more (withdrawn, or the branch moved on): the lock file still has it.
         if ($kept === []) {
-            $kept = $locked->findPackages($current->getName());
+            $kept = $this->lockedWithRequirements($current, $locked, $others);
         }
 
         $event->setPackages([...$others, ...$kept]);
@@ -127,5 +128,37 @@ class Plugin implements EventSubscriberInterface, PluginInterface
                 $newest->getFullPrettyVersion(),
             ));
         }
+    }
+
+    private function isSameCommit(PackageInterface $a, PackageInterface $b): bool
+    {
+        return $a->getDistReference() === $b->getDistReference() && $a->getSourceReference() === $b->getSourceReference();
+    }
+
+    /**
+     * The locked package, with the locked version of each package it requires that the pool can't
+     * provide: Composer loaded the requirements of the versions on offer, and this one isn't.
+     *
+     * @param  PackageInterface[]  $pool
+     * @return PackageInterface[]
+     */
+    private function lockedWithRequirements(PackageInterface $current, LockArrayRepository $locked, array $pool): array
+    {
+        $added = $locked->findPackages($current->getName());
+
+        for ($i = 0; $i < count($added); $i++) {
+            foreach ($added[$i]->getRequires() as $link) {
+                foreach ([...$pool, ...$added] as $package) {
+                    if ($package->getName() === $link->getTarget()
+                        && $link->getConstraint()->matches(new Constraint('==', $package->getVersion()))) {
+                        continue 2;
+                    }
+                }
+
+                array_push($added, ...$locked->findPackages($link->getTarget(), $link->getConstraint()));
+            }
+        }
+
+        return $added;
     }
 }

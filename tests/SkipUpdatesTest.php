@@ -120,6 +120,30 @@ final class SkipUpdatesTest extends TestCase
         $this->assertSame(['acme/blog' => '1.0.0'], $this->locked());
     }
 
+    public function test_a_withdrawn_version_keeps_what_only_it_requires(): void
+    {
+        $libraries = [
+            $this->module('acme/old', '1.0.0', ['acme/older' => '^1.0'], type: 'library'),
+            $this->module('acme/older', '1.0.0', type: 'library'),
+        ];
+        $this->update([$this->module('acme/blog', '1.0.0', ['acme/old' => '^1.0']), ...$libraries], ['acme/blog' => '^1.0']);
+        $result = $this->update([$this->module('acme/blog', '1.1.0'), ...$libraries], ['acme/blog' => '^1.0'], skip: ['blog']);
+
+        $this->assertSame(0, $result, $this->output);
+        $this->assertSame(['acme/blog' => '1.0.0', 'acme/old' => '1.0.0', 'acme/older' => '1.0.0'], $this->locked());
+    }
+
+    public function test_a_listed_module_on_a_branch_with_no_download_stays_at_its_commit(): void
+    {
+        $at = fn (string $commit): array => ['source' => ['type' => 'git', 'url' => 'https://example.test/blog.git', 'reference' => $commit]]
+            + array_diff_key($this->module('acme/blog', 'dev-main'), ['dist' => true]);
+
+        $this->update([$at('aaa')], ['acme/blog' => 'dev-main']);
+        $this->update([$at('bbb')], ['acme/blog' => 'dev-main'], skip: ['blog']);
+
+        $this->assertSame('aaa', $this->lock()['packages'][0]['source']['reference']);
+    }
+
     public function test_a_listed_module_that_is_not_locked_yet_installs_at_its_newest_version(): void
     {
         $this->update($this->blogVersions(), ['acme/blog' => '^1.0'], skip: ['blog']);
