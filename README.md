@@ -165,7 +165,7 @@ List the module's folder name under `skip-updates` in `saucebase.json`:
 }
 ```
 
-`composer update` then keeps the module at the version in `composer.lock`: its folder, its version and its dependencies all stay. When it leaves out a newer version, security fixes included, it says so:
+`composer update` then keeps the module at the version in `composer.lock`, and its folder as it is. Packages the module requires still update, within the versions it allows. When it leaves out a newer version, security fixes included, it says so:
 
 ```
 saucebase/blog stays at v3.5.2: its updates are off (skip-updates in saucebase.json). v3.6.0 is available.

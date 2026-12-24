@@ -46,8 +46,8 @@ class Plugin implements EventSubscriberInterface, PluginInterface
 
     /**
      * Keeps the modules listed under `skip-updates` in saucebase.json at their locked version. Composer
-     * picks versions from this pool, so with the others gone, the lock file, the module's folder
-     * and its dependencies stay on the same version. `composer install` builds no such pool.
+     * picks versions from this pool, so with the others gone, the lock file and the module's folder
+     * stay on the same version. `composer install` builds no such pool.
      */
     public function skipUpdates(PrePoolCreateEvent $event): void
     {
@@ -59,29 +59,26 @@ class Plugin implements EventSubscriberInterface, PluginInterface
         }
 
         foreach ($this->installer->getSkippedModules() as $module) {
-            $current = $this->findModule($locked, $module);
+            $found = $this->findModules($locked, $module);
 
-            if ($current === null) {
+            if ($found === []) {
                 $this->io->writeError("<warning>\"{$module}\" in skip-updates in saucebase.json is not an installed module, so it has no effect. Use the name of its folder in modules/.</warning>");
 
                 continue;
             }
 
-            $this->holdPackage($event, $current, $locked);
+            foreach ($found as $current) {
+                $this->holdPackage($event, $current, $locked);
+            }
         }
     }
 
-    private function findModule(LockArrayRepository $locked, string $module): ?PackageInterface
+    /** @return PackageInterface[] More than one when modules of different vendors share the folder. */
+    private function findModules(LockArrayRepository $locked, string $module): array
     {
-        foreach ($locked->getPackages() as $package) {
-            if (! $package instanceof AliasPackage
-                && $this->installer->supports($package->getType())
-                && basename($this->installer->getInstallPath($package)) === $module) {
-                return $package;
-            }
-        }
-
-        return null;
+        return array_filter($locked->getPackages(), fn (PackageInterface $package): bool => ! $package instanceof AliasPackage
+            && $this->installer->supports($package->getType())
+            && basename($this->installer->getInstallPath($package)) === $module);
     }
 
     private function holdPackage(PrePoolCreateEvent $event, PackageInterface $current, LockArrayRepository $locked): void
@@ -105,10 +102,10 @@ class Plugin implements EventSubscriberInterface, PluginInterface
                 continue;
             }
 
-            // A branch keeps its version when it moves; only its commit tells. A local folder is the app's own copy.
-            if ($sameVersion && (! $real->isDev() || $real->getDistType() === 'path' || $this->isSameCommit($real, $current))) {
+            // A branch, or a tag that was moved, keeps its version; only its commit tells. A local folder is the app's own copy.
+            if ($sameVersion && ($real->getDistType() === 'path' || $this->isSameCommit($real, $current))) {
                 $kept[] = $package;
-            } elseif ($sameVersion || Comparator::greaterThan($real->getVersion(), ($newest ?? $current)->getVersion())) {
+            } elseif (($sameVersion && $real->isDev()) || Comparator::greaterThan($real->getVersion(), ($newest ?? $current)->getVersion())) {
                 $newest = $real;
             }
         }

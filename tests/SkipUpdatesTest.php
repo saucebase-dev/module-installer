@@ -94,8 +94,9 @@ final class SkipUpdatesTest extends TestCase
     public function test_a_listed_module_on_a_branch_stays_at_its_commit(): void
     {
         $this->update([$this->module('acme/blog', 'dev-main', reference: 'aaa')], ['acme/blog' => 'dev-main']);
-        $this->update([$this->module('acme/blog', 'dev-main', reference: 'bbb')], ['acme/blog' => 'dev-main'], skip: ['blog']);
+        $result = $this->update([$this->module('acme/blog', 'dev-main', reference: 'bbb')], ['acme/blog' => 'dev-main'], skip: ['blog']);
 
+        $this->assertSame(0, $result, $this->output);
         $this->assertSame('aaa', $this->lock()['packages'][0]['dist']['reference']);
     }
 
@@ -120,6 +121,36 @@ final class SkipUpdatesTest extends TestCase
         $this->assertSame(['acme/blog' => '1.0.0'], $this->locked());
     }
 
+    public function test_a_listed_release_whose_tag_was_moved_stays_at_its_commit(): void
+    {
+        $this->update([$this->module('acme/blog', '1.0.0', reference: 'aaa')], ['acme/blog' => '^1.0']);
+        $result = $this->update([$this->module('acme/blog', '1.0.0', reference: 'bbb')], ['acme/blog' => '^1.0'], skip: ['blog']);
+
+        $this->assertSame(0, $result, $this->output);
+        $this->assertSame('aaa', $this->lock()['packages'][0]['dist']['reference']);
+    }
+
+    /** Modules of one name share a folder, whatever their vendor. */
+    public function test_every_module_in_a_listed_folder_stays(): void
+    {
+        $require = ['acme/blog' => '^1.0', 'other/blog' => '^1.0'];
+        $old = [$this->module('acme/blog', '1.0.0'), $this->module('other/blog', '1.0.0')];
+        $this->update($old, $require);
+        $this->update([...$old, $this->module('acme/blog', '1.1.0'), $this->module('other/blog', '1.1.0')], $require, skip: ['blog']);
+
+        $this->assertSame(['acme/blog' => '1.0.0', 'other/blog' => '1.0.0'], $this->locked());
+    }
+
+    public function test_what_a_listed_module_requires_still_updates_within_its_range(): void
+    {
+        $blog = $this->module('acme/blog', '1.0.0', ['acme/library' => '^1.0']);
+        $library = $this->module('acme/library', '1.0.0', type: 'library');
+        $this->update([$blog, $library], ['acme/blog' => '^1.0']);
+        $this->update([$blog, $library, $this->module('acme/library', '1.1.0', type: 'library')], ['acme/blog' => '^1.0'], skip: ['blog']);
+
+        $this->assertSame(['acme/blog' => '1.0.0', 'acme/library' => '1.1.0'], $this->locked());
+    }
+
     public function test_a_withdrawn_version_keeps_what_only_it_requires(): void
     {
         $libraries = [
@@ -139,8 +170,9 @@ final class SkipUpdatesTest extends TestCase
             + array_diff_key($this->module('acme/blog', 'dev-main'), ['dist' => true]);
 
         $this->update([$at('aaa')], ['acme/blog' => 'dev-main']);
-        $this->update([$at('bbb')], ['acme/blog' => 'dev-main'], skip: ['blog']);
+        $result = $this->update([$at('bbb')], ['acme/blog' => 'dev-main'], skip: ['blog']);
 
+        $this->assertSame(0, $result, $this->output);
         $this->assertSame('aaa', $this->lock()['packages'][0]['source']['reference']);
     }
 
