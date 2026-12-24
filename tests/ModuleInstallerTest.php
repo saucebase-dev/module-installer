@@ -543,6 +543,144 @@ final class ModuleInstallerTest extends TestCase
         $fs->remove($install);
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function binaryPrefixes(): array
+    {
+        return [
+            'an image' => ["\x89PNG\x00\n"],
+            // `git merge-file` only looks at the first 8000 bytes, so it writes markers into this one
+            'a file that starts as text' => ["%PDF-1.7\n".str_repeat("% text\n", 1500)."\x00\n"],
+        ];
+    }
+
+    #[DataProvider('binaryPrefixes')]
+    public function test_merge_stash_keeps_the_apps_binary_and_saves_the_modules_next_to_it(string $prefix): void
+    {
+        $messages = [];
+        $io = $this->createMock(IOInterface::class);
+        $io->expects($this->once())->method('writeError')
+            ->willReturnCallback(function (string $message) use (&$messages) {
+                $messages[] = $message;
+            });
+
+        $repo = $this->makeTempDir();
+        $install = $repo.'/modules/blog';
+        mkdir($install, 0755, true);
+        (new Process(['git', 'init'], $repo))->mustRun();
+        file_put_contents($install.'/logo.png', $prefix."app\n");
+        (new Process(['git', 'add', '.'], $repo))->mustRun();
+
+        $stash = $this->makeTempDir();
+        $base = $this->makeTempDir();
+        file_put_contents($stash.'/logo.png', $prefix."app\n");
+        file_put_contents($base.'/logo.png', $prefix."original\n");
+        file_put_contents($install.'/logo.png', $prefix."module\n");
+
+        (new TestableInstaller($io, null))->callMergeStash($stash, $base, $install);
+
+        $this->assertSame($prefix."app\n", file_get_contents($install.'/logo.png'));
+        $this->assertSame('', (new Process(['git', 'ls-files', '--unmerged'], $repo))->mustRun()->getOutput());
+        $this->assertFileExists($install.'/logo.png.upstream');
+        $this->assertSame($prefix."module\n", file_get_contents($install.'/logo.png.upstream'));
+        $this->assertStringContainsString('logo.png.upstream', $messages[0]);
+        $this->assertStringNotContainsString('markers', $messages[0]);
+
+        $fs = new Filesystem;
+        $fs->remove([$stash, $base, $repo]);
+    }
+
+    public function test_merge_stash_never_overwrites_a_file_saved_next_to_a_binary(): void
+    {
+        $installer = new TestableInstaller($this->createStub(IOInterface::class), null);
+
+        $stash = $this->makeTempDir();
+        $base = $this->makeTempDir();
+        $install = $this->makeTempDir();
+        // The app holds a file of that name, and the new version ships the next one.
+        file_put_contents($stash.'/logo.png', "\x00app");
+        file_put_contents($stash.'/logo.png.upstream', "\x00kept from an earlier update");
+        file_put_contents($base.'/logo.png', "\x00original");
+        file_put_contents($install.'/logo.png', "\x00module");
+        file_put_contents($install.'/logo.png.upstream-2', "\x00shipped by the module");
+
+        $installer->callMergeStash($stash, $base, $install);
+
+        $this->assertSame("\x00app", file_get_contents($install.'/logo.png'));
+        $this->assertSame("\x00kept from an earlier update", file_get_contents($install.'/logo.png.upstream'));
+        $this->assertSame("\x00shipped by the module", file_get_contents($install.'/logo.png.upstream-2'));
+        $this->assertFileExists($install.'/logo.png.upstream-3');
+        $this->assertSame("\x00module", file_get_contents($install.'/logo.png.upstream-3'));
+
+        $fs = new Filesystem;
+        $fs->remove([$stash, $base, $install]);
+    }
+
+    public function test_merge_stash_reuses_the_saved_copy_when_it_is_the_same_file(): void
+    {
+        $installer = new TestableInstaller($this->createStub(IOInterface::class), null);
+
+        $stash = $this->makeTempDir();
+        $base = $this->makeTempDir();
+        $install = $this->makeTempDir();
+        file_put_contents($stash.'/logo.png', "\x00app");
+        file_put_contents($stash.'/logo.png.upstream', "\x00module");
+        file_put_contents($base.'/logo.png', "\x00original");
+        file_put_contents($install.'/logo.png', "\x00module");
+
+        $installer->callMergeStash($stash, $base, $install);
+
+        $this->assertSame("\x00app", file_get_contents($install.'/logo.png'));
+        $this->assertSame("\x00module", file_get_contents($install.'/logo.png.upstream'));
+        $this->assertFileDoesNotExist($install.'/logo.png.upstream-2');
+
+        $fs = new Filesystem;
+        $fs->remove([$stash, $base, $install]);
+    }
+
+    public function test_merge_stash_never_writes_a_binary_through_a_symlink(): void
+    {
+        $installer = new TestableInstaller($this->createStub(IOInterface::class), null);
+
+        $stash = $this->makeTempDir();
+        $base = $this->makeTempDir();
+        $install = $this->makeTempDir();
+        file_put_contents($stash.'/logo.png', "\x00app");
+        file_put_contents($base.'/logo.png', "\x00original");
+        file_put_contents($install.'/logo.png', "\x00module");
+        symlink($base.'/outside', $install.'/logo.png.upstream');
+
+        $installer->callMergeStash($stash, $base, $install);
+
+        $this->assertFileDoesNotExist($base.'/outside');
+        $this->assertSame("\x00module", file_get_contents($install.'/logo.png.upstream-2'));
+
+        $fs = new Filesystem;
+        $fs->remove([$stash, $base, $install]);
+    }
+
+    public function test_merge_stash_replaces_a_binary_the_new_version_made_a_symlink(): void
+    {
+        $installer = new TestableInstaller($this->createStub(IOInterface::class), null);
+
+        $stash = $this->makeTempDir();
+        $base = $this->makeTempDir();
+        $install = $this->makeTempDir();
+        file_put_contents($stash.'/logo.png', "\x00app");
+        file_put_contents($base.'/logo.png', "\x00original");
+        file_put_contents($install.'/shared.png', "\x00module");
+        symlink($install.'/shared.png', $install.'/logo.png');
+
+        $installer->callMergeStash($stash, $base, $install);
+
+        $this->assertSame("\x00module", file_get_contents($install.'/shared.png'));
+        $this->assertSame("\x00app", file_get_contents($install.'/logo.png'));
+
+        $fs = new Filesystem;
+        $fs->remove([$stash, $base, $install]);
+    }
+
     public function test_stage_conflict_in_index_registers_git_conflict_stages(): void
     {
         $repo = sys_get_temp_dir().'/conflict-index-test-'.uniqid('', true);
