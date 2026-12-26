@@ -4,9 +4,11 @@ namespace Saucebase\ModuleInstaller;
 
 use Composer\Installer\LibraryInstaller;
 use Composer\IO\IOInterface;
+use Composer\Package\AliasPackage;
 use Composer\Package\PackageInterface;
 use Composer\PartialComposer;
 use Composer\Repository\InstalledRepositoryInterface;
+use Composer\Semver\Constraint\Constraint;
 use Composer\Util\Filesystem;
 use React\Promise\PromiseInterface;
 use Saucebase\ModuleInstaller\Exceptions\ModuleInstallerException;
@@ -232,6 +234,33 @@ class Installer extends LibraryInstaller
 
         return $dm->download($initial, $basePath)
             ->then(fn () => $dm->install($initial, $basePath));
+    }
+
+    /**
+     * The package to download as the original of the installed version, or null when there is none.
+     * A module locked as the app's own `modules/*` folder is no original: it has the app's changes.
+     * The published package of the same version is, except for a branch, which may have moved on.
+     */
+    private function findMergeBase(PackageInterface $initial): ?PackageInterface
+    {
+        if ($initial->getDistType() !== 'path') {
+            return $initial;
+        }
+
+        if ($initial->isDev()) {
+            return null;
+        }
+
+        $published = $this->composer->getRepositoryManager()
+            ->findPackages($initial->getName(), new Constraint('==', $initial->getVersion()));
+
+        foreach ($published as $package) {
+            if (! $package instanceof AliasPackage && $package->getDistType() !== 'path') {
+                return $package;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -843,8 +872,14 @@ class Installer extends LibraryInstaller
 
         $stashPath = null;
         $basePath = null;
+        $merge = $this->getUpdateStrategy() === self::UPDATE_STRATEGY_MERGE;
+        $base = $merge ? $this->findMergeBase($initial) : null;
 
-        if ($this->getUpdateStrategy() === self::UPDATE_STRATEGY_MERGE && $initial->getDistType() !== 'path') {
+        if ($merge && $base === null) {
+            $this->io->writeError("  <warning>Your changes to {$initial->getPrettyName()} could not be merged: {$initial->getPrettyVersion()} is not published, so there is no original to compare with. The new version replaces the folder.</warning>");
+        }
+
+        if ($base !== null) {
             $stashPath = $this->stashModuleDir($this->getInstallPath($initial));
             if ($stashPath !== null) {
                 $basePath = sys_get_temp_dir().'/module-base-'.uniqid('', true);
@@ -852,16 +887,13 @@ class Installer extends LibraryInstaller
         } else {
             // Overwrite: stash for rollback safety rather than deleting outright.
             // $basePath stays null, which signals overwrite mode in the callbacks.
-            // Also covers initial=path: there's no remote dist to download as merge base,
-            // and stashing first would make the path inaccessible to PathDownloader.
+            // Also covers a merge without a base: there is nothing to compare the app's copy with.
             $stashPath = $this->stashModuleDir($installPath);
         }
 
-        $prepareBase = ($basePath !== null)
-            ? $this->downloadBase($initial, $basePath)
-            : \React\Promise\resolve(null);
-
-        return $prepareBase
+        // Inside then(), so a download that throws at once also reaches the rollback below.
+        return \React\Promise\resolve(null)
+            ->then(fn () => $basePath !== null ? $this->downloadBase($base, $basePath) : null)
             ->then(fn () => $this->downloadFresh($target, $installPath))
             ->then(
                 function () use ($repo, $initial, $target, $installPath, $stashPath, $basePath) {
