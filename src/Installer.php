@@ -489,21 +489,42 @@ class Installer extends LibraryInstaller
         return getcwd().'/saucebase.json';
     }
 
+    /** @return array<mixed> Empty when the file is missing or not valid JSON. */
+    private function readSaucebaseJson(): array
+    {
+        $path = $this->getSaucebaseJsonPath();
+        $data = file_exists($path) ? json_decode(file_get_contents($path), true) : null;
+
+        return is_array($data) ? $data : [];
+    }
+
+    /**
+     * Folder names in modules/ whose updates are off: `skip-updates` in saucebase.json.
+     *
+     * @return list<string>
+     *
+     * @throws ModuleInstallerException When the file can't be read: updating anyway could update a listed module.
+     */
+    public function getSkippedModules(): array
+    {
+        $path = $this->getSaucebaseJsonPath();
+
+        if (file_exists($path) && ! json_validate((string) file_get_contents($path))) {
+            throw new ModuleInstallerException('saucebase.json is not valid JSON, so the modules whose updates are off are unknown. Fix it, then update again.');
+        }
+
+        return array_values(array_filter((array) ($this->readSaucebaseJson()['skip-updates'] ?? []), is_string(...)));
+    }
+
     /**
      * Reads the selected framework from saucebase.json.
      * Returns null when: file missing, invalid JSON, contributor checkout, framework not set, or invalid name.
      */
     protected function getSelectedFramework(): ?string
     {
-        $path = $this->getSaucebaseJsonPath();
+        $data = $this->readSaucebaseJson();
 
-        if (! file_exists($path)) {
-            return null;
-        }
-
-        $data = json_decode(file_get_contents($path), true);
-
-        if (! is_array($data) || ($data['contributor'] ?? false)) {
+        if ($data['contributor'] ?? false) {
             return null;
         }
 
