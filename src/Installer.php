@@ -891,11 +891,9 @@ class Installer extends LibraryInstaller
             $stashPath = $this->stashModuleDir($installPath);
         }
 
-        $prepareBase = ($basePath !== null)
-            ? $this->downloadBase($base, $basePath)
-            : \React\Promise\resolve(null);
-
-        return $prepareBase
+        // Inside then(), so a download that throws at once also reaches the rollback below.
+        return \React\Promise\resolve(null)
+            ->then(fn () => $basePath !== null ? $this->downloadBase($base, $basePath) : null)
             ->then(fn () => $this->downloadFresh($target, $installPath))
             ->then(
                 function () use ($repo, $initial, $target, $installPath, $stashPath, $basePath) {

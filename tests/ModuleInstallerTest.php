@@ -186,17 +186,29 @@ final class TestableInstaller extends Installer
 
     public ?PackageInterface $base = null;
 
+    /** Stands in for what the downloads put on disk; each gets the folder. */
+    public ?\Closure $onDownloadBase = null;
+
+    public ?\Closure $onDownloadFresh = null;
+
     protected function downloadBase(PackageInterface $initial, string $basePath): PromiseInterface
     {
         $this->downloadBaseInvoked = true;
         $this->base = $initial;
         mkdir($basePath, 0755, true);
+        if ($this->onDownloadBase) {
+            ($this->onDownloadBase)($basePath);
+        }
 
         return \React\Promise\resolve(null);
     }
 
     protected function downloadFresh(PackageInterface $package, string $path): PromiseInterface
     {
+        if ($this->onDownloadFresh) {
+            ($this->onDownloadFresh)($path);
+        }
+
         return \React\Promise\resolve(null);
     }
 }
@@ -1258,7 +1270,9 @@ final class ModuleInstallerTest extends TestCase
     public function test_update_of_a_module_locked_as_its_own_folder_merges_from_the_published_version(array $offered, string $version, string $strategy, ?string $base, bool $warns): void
     {
         $baseDir = sys_get_temp_dir().'/update-path-lock-'.uniqid('', true);
-        mkdir($baseDir.'/test-module', 0755, true);
+        $module = $baseDir.'/test-module';
+        mkdir($module, 0755, true);
+        file_put_contents($module.'/edited.txt', 'mine');
 
         $package = function (string $dist, string $version): Package {
             $package = new Package('saucebase/test-module', (new VersionParser)->normalize($version), $version);
@@ -1277,10 +1291,56 @@ final class ModuleInstallerTest extends TestCase
 
         $io = new BufferIO;
         $installer = new TestableInstaller($io, $composer);
-        $installer->update($this->createStub(InstalledRepositoryInterface::class), $package('path', $version), $package('zip', '2.0.0'));
+        $installer->onDownloadBase = fn (string $path) => file_put_contents($path.'/edited.txt', 'original');
+        $installer->onDownloadFresh = function (string $path) {
+            mkdir($path);
+            file_put_contents($path.'/edited.txt', 'original');
+        };
+        $error = null;
+        $installer->update($this->createStub(InstalledRepositoryInterface::class), $package('path', $version), $package('zip', '2.0.0'))
+            ->then(null, function (\Throwable $e) use (&$error) {
+                $error = $e;
+            });
 
+        $this->assertNull($error);
         $this->assertSame($base, $installer->base?->getDistType());
+        $this->assertSame($base === null ? 'original' : 'mine', file_get_contents($module.'/edited.txt'));
         $this->assertSame($warns, str_contains($io->getOutput(), 'could not be merged'));
+
+        (new Filesystem)->remove($baseDir);
+    }
+
+    public function test_the_module_folder_is_put_back_when_its_original_cannot_be_downloaded(): void
+    {
+        $baseDir = sys_get_temp_dir().'/update-no-base-'.uniqid('', true);
+        mkdir($baseDir.'/test-module', 0755, true);
+        file_put_contents($baseDir.'/test-module/edited.txt', 'mine');
+
+        $composer = $this->createStub(Composer::class);
+        $root = new RootPackage('root/app', '1.0.0.0', '1.0.0');
+        $root->setExtra(['module-dir' => $baseDir]);
+        $composer->method('getPackage')->willReturn($root);
+        $initial = new Package('saucebase/test-module', '1.0.0.0', '1.0.0');
+        $initial->setDistType('zip');
+        $target = new Package('saucebase/test-module', '2.0.0.0', '2.0.0');
+        $target->setDistType('zip');
+
+        $installer = new TestableInstaller($this->createStub(IOInterface::class), $composer);
+        // Composer's ZipDownloader throws at once, not through its promise, when PHP can't unzip.
+        $installer->onDownloadBase = fn () => throw new \RuntimeException('no unzip');
+
+        $error = null;
+        try {
+            $installer->update($this->createStub(InstalledRepositoryInterface::class), $initial, $target)
+                ->then(null, function (\Throwable $e) use (&$error) {
+                    $error = $e;
+                });
+        } catch (\RuntimeException $e) {
+            $error = $e;
+        }
+
+        $this->assertSame('no unzip', $error?->getMessage());
+        $this->assertFileExists($baseDir.'/test-module/edited.txt');
 
         (new Filesystem)->remove($baseDir);
     }
