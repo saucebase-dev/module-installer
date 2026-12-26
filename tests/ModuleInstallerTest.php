@@ -6,12 +6,15 @@ namespace Tests;
 
 use Composer\Composer;
 use Composer\Installer\BinaryInstaller;
+use Composer\IO\BufferIO;
 use Composer\IO\IOInterface;
 use Composer\Package\Package;
 use Composer\Package\PackageInterface;
 use Composer\Package\RootPackage;
+use Composer\Package\Version\VersionParser;
 use Composer\PartialComposer;
 use Composer\Repository\InstalledRepositoryInterface;
+use Composer\Repository\RepositoryManager;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\Promise\PromiseInterface;
@@ -181,9 +184,12 @@ final class TestableInstaller extends Installer
 
     public bool $downloadBaseInvoked = false;
 
+    public ?PackageInterface $base = null;
+
     protected function downloadBase(PackageInterface $initial, string $basePath): PromiseInterface
     {
         $this->downloadBaseInvoked = true;
+        $this->base = $initial;
         mkdir($basePath, 0755, true);
 
         return \React\Promise\resolve(null);
@@ -1240,6 +1246,51 @@ final class ModuleInstallerTest extends TestCase
         $this->assertTrue($installer->downloadBaseInvoked);
 
         (new Filesystem)->remove($baseDir);
+    }
+
+    /**
+     * A module already at its newest version is locked as the app's own `modules/*` folder, and a fresh
+     * `composer install` registers it as that, so $initial no longer says where its original came from.
+     *
+     * @param  list<array{string, string}>  $offered  dist type and version of each package the repositories have
+     */
+    #[DataProvider('mergeBasesOfAModuleLockedAsItsOwnFolder')]
+    public function test_update_of_a_module_locked_as_its_own_folder_merges_from_the_published_version(array $offered, string $version, string $strategy, ?string $base, bool $warns): void
+    {
+        $baseDir = sys_get_temp_dir().'/update-path-lock-'.uniqid('', true);
+        mkdir($baseDir.'/test-module', 0755, true);
+
+        $package = function (string $dist, string $version): Package {
+            $package = new Package('saucebase/test-module', (new VersionParser)->normalize($version), $version);
+            $package->setDistType($dist);
+
+            return $package;
+        };
+
+        $repositories = $this->createStub(RepositoryManager::class);
+        $repositories->method('findPackages')->willReturn(array_map(fn (array $offer) => $package(...$offer), $offered));
+        $composer = $this->createStub(Composer::class);
+        $composer->method('getRepositoryManager')->willReturn($repositories);
+        $root = new RootPackage('root/app', '1.0.0.0', '1.0.0');
+        $root->setExtra(['module-dir' => $baseDir, 'module-update-strategy' => $strategy]);
+        $composer->method('getPackage')->willReturn($root);
+
+        $io = new BufferIO;
+        $installer = new TestableInstaller($io, $composer);
+        $installer->update($this->createStub(InstalledRepositoryInterface::class), $package('path', $version), $package('zip', '2.0.0'));
+
+        $this->assertSame($base, $installer->base?->getDistType());
+        $this->assertSame($warns, str_contains($io->getOutput(), 'could not be merged'));
+
+        (new Filesystem)->remove($baseDir);
+    }
+
+    public static function mergeBasesOfAModuleLockedAsItsOwnFolder(): iterable
+    {
+        yield 'published' => [[['path', '1.0.0'], ['zip', '1.0.0']], '1.0.0', 'merge', 'zip', false];
+        yield 'only the folder has it' => [[['path', '1.0.0']], '1.0.0', 'merge', null, true];
+        yield 'a branch may have moved on since' => [[['zip', 'dev-main']], 'dev-main', 'merge', null, true];
+        yield 'overwrite needs no base' => [[['zip', '1.0.0']], '1.0.0', 'overwrite', null, false];
     }
 
     // -------------------------------------------------------------------------

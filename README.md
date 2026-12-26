@@ -132,6 +132,8 @@ No configuration needed. Running `composer update` merges each module file:
 
 > **Note:** Files whose names start with a dot, such as `.gitignore`, and every file inside a folder whose name starts with a dot, such as `.config/settings.json`, are not merged: the new version replaces yours, and one you added is dropped. With backups off it is gone.
 
+The old version comes from where the module was published. When it isn't there any more, or you installed a branch that is now locked as your own folder, there is nothing to merge from: the new version replaces the folder, with a warning, and your copy is in the [backup](#backups), if backups are on.
+
 ### Merge conflicts
 
 When both you and the upstream package changed the same text file and the edits overlap, the installer stages a 3-way conflict in the git index (stages 1/2/3). The working-tree file contains standard conflict markers and `git status` shows it as a conflict for normal resolution via `git mergetool` or your editor.
